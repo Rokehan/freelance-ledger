@@ -1,8 +1,8 @@
 // App state: saved in localStorage, receipt files in IndexedDB, synced to Drive.
-import { DEFAULT_PROFILE, DEFAULT_SETTINGS } from './seed.js?v=1.8.1';
+import { DEFAULT_PROFILE, DEFAULT_SETTINGS } from './seed.js?v=1.9.0';
 
 const KEY = 'fl_data_v1';
-const COLLECTIONS = ['clients', 'jobs', 'receipts', 'invoices'];
+const COLLECTIONS = ['clients', 'jobs', 'receipts', 'invoices', 'assets'];
 const listeners = new Set();
 
 export const uid = (p) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -13,7 +13,7 @@ function blank() {
     version: 1, updatedAt: now(), dirty: false,
     profile: { ...DEFAULT_PROFILE, bank: { ...DEFAULT_PROFILE.bank }, updatedAt: '1970-01-01T00:00:00Z' },
     settings: { ...DEFAULT_SETTINGS, updatedAt: '1970-01-01T00:00:00Z' },
-    clients: [], jobs: [], receipts: [], invoices: [],
+    clients: [], jobs: [], receipts: [], invoices: [], assets: [],
     drive: { folders: {}, dataFileId: null, lastSync: null },
   };
 }
@@ -68,6 +68,7 @@ export function mergeRemote(remote) {
   if (!remote) return false;
   let changed = false;
   for (const name of COLLECTIONS) {
+    if (!Array.isArray(data[name])) data[name] = [];
     const map = new Map(data[name].map((x) => [x.id, x]));
     for (const r of remote[name] || []) {
       const l = map.get(r.id);
@@ -89,7 +90,7 @@ export function exportable() {
   const strip = (x) => { const { localFile, ...rest } = x; return rest; };
   return {
     version: 1, exportedAt: now(), profile: data.profile, settings: data.settings,
-    clients: data.clients, jobs: data.jobs, receipts: data.receipts.map(strip), invoices: data.invoices,
+    clients: data.clients, jobs: data.jobs, receipts: data.receipts.map(strip), invoices: data.invoices, assets: data.assets || [],
   };
 }
 
@@ -101,7 +102,7 @@ export function importBackup(obj) {
 
 export function addHistory(seed) {
   for (const name of COLLECTIONS) {
-    for (const item of seed[name]) {
+    for (const item of seed[name] || []) {
       if (!data[name].some((x) => x.id === item.id)) data[name].push({ ...item, updatedAt: now() });
     }
   }

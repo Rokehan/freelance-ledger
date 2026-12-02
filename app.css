@@ -405,3 +405,17 @@ input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; filter:
 .cal-d.pv span { color: #fff; background: none !important; box-shadow: none !important; font-weight: 400; }
 .cal-d.pv.pvs span, .cal-d.pv.pve span { background: linear-gradient(135deg, var(--neon2), var(--neon)) !important; color: #031028; font-weight: 700; box-shadow: 0 0 10px rgb(47 214 255 / .55) !important; }
 .cal-d.pv.pending span { animation: none; }
+
+/* v1.9.0: Kit & assets */
+.stack.tight { gap: .45rem; }
+.grid2.end { align-items: end; }
+.grid2.end > .btn { min-height: 2.75rem; }
+.sched { border: 1px solid var(--line2); border-radius: 12px; overflow: hidden; }
+.sched-row { display: grid; grid-template-columns: 1fr .8fr 1.3fr 1.3fr; gap: .5rem; align-items: center; padding: .5rem .75rem; font-size: .88rem; font-variant-numeric: tabular-nums; }
+.sched-row > :nth-child(n+2) { text-align: right; }
+.sched-row + .sched-row { border-top: 1px solid var(--line2); }
+.sched-row.head { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); background: rgb(47 214 255 / .06); }
+.sched-row.now { background: rgb(47 214 255 / .12); }
+.formula { display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; flex-wrap: wrap; }
+.formula > b { margin-left: auto; white-space: nowrap; }
+.grid2.end > .btn { white-space: normal; text-align: center; line-height: 1.2; }

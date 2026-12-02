@@ -1,12 +1,12 @@
-import * as C from './calc.js?v=1.8.1';
-import * as S from './store.js?v=1.8.1';
-import * as D from './drive.js?v=1.8.1';
-import { invoicePdf, invoicePreviewUrl } from './render.js?v=1.8.1';
-import { readReceipt } from './ocr.js?v=1.8.1';
-import { emailFor, canShareFiles, shareFiles, downloadFile, mailtoLink } from './email.js?v=1.8.1';
-import * as G from './github.js?v=1.8.1';
+import * as C from './calc.js?v=1.9.0';
+import * as S from './store.js?v=1.9.0';
+import * as D from './drive.js?v=1.9.0';
+import { invoicePdf, invoicePreviewUrl } from './render.js?v=1.9.0';
+import { readReceipt } from './ocr.js?v=1.9.0';
+import { emailFor, canShareFiles, shareFiles, downloadFile, mailtoLink } from './email.js?v=1.9.0';
+import * as G from './github.js?v=1.9.0';
 
-const VERSION = '1.8.1';
+const VERSION = '1.9.0';
 const { data } = S;
 const $app = document.getElementById('app');
 
@@ -134,6 +134,7 @@ function go(hash) { location.hash = hash; }
 window.addEventListener('hashchange', render);
 // ---------- icons (line icons, inline SVG) ----------
 const ICONS = {
+  box: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
   calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
   briefcase: '<rect x="2.5" y="7" width="19" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M2.5 12.5h19"/>',
@@ -156,7 +157,7 @@ const ICONS = {
 const icon = (name, cls = '') => h('span', { class: `ic ${cls}`, html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>` });
 
 const NAV = [['home', 'home', 'Dashboard', '収支'], ['jobs', 'briefcase', 'Jobs', '仕事'], ['invoices', 'file', 'Invoices', '請求書'], ['receipts', 'camera', 'Receipts', '領収書']];
-const NAV2 = [['clients', 'users', 'Clients', '取引先'], ['profile', 'id', 'My details', '自分'], ['settings', 'percent', 'Tax settings', '税金'], ['drive', 'cloud', 'Google Drive', '同期'], ['email', 'mail', 'Email setup', 'メール'], ['updates', 'upload', 'App updates', '更新'], ['data', 'archive', 'Backup', '保存'], ['help', 'book', 'Glossary', '用語集']];
+const NAV2 = [['clients', 'users', 'Clients', '取引先'], ['assets', 'box', 'Kit & assets', '資産'], ['profile', 'id', 'My details', '自分'], ['settings', 'percent', 'Tax settings', '税金'], ['drive', 'cloud', 'Google Drive', '同期'], ['email', 'mail', 'Email setup', 'メール'], ['updates', 'upload', 'App updates', '更新'], ['data', 'archive', 'Backup', '保存'], ['help', 'book', 'Glossary', '用語集']];
 const activeTab = () => ({ invoice: 'invoices' }[current] || current);
 const initials = () => (data.profile.signatureEn || data.profile.nameEn || '¥ ¥').split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 const pageHead = (en, ja, ...right) => h('div', { class: 'pagehead' }, h('div', {}, h('h1', {}, en), ja ? h('div', { class: 'ja-sub' }, ja) : null), h('div', { class: 'row gap wrap' }, right));
@@ -288,7 +289,7 @@ routes.home = () => {
     setupCard('main'),
     h('div', { class: 'kpis' },
       kpi('hero', `Earned in ${homeYear}`, '収入', money(s.net),
-        h('div', { class: 'kpi-sub' }, s.expenses ? `${money(s.income)} income − ${money(s.expenses)} costs` : 'after expenses · by the day you worked'),
+        h('div', { class: 'kpi-sub' }, s.expenses ? `${money(s.income)} income − ${money(s.expenses)} costs${s.assetExp ? ` (incl. ${money(s.assetExp)} kit)` : ''}` : 'after expenses · by the day you worked'),
         h('div', { class: 'lanes' }, Object.entries(C.LANES).map(([k, l]) => h('div', { class: 'lane' },
           h('div', { class: 'row between small' }, h('span', {}, h('i', { class: `dot l-${k}` }), `${l.en}`), h('b', {}, money(s.lanes[k] || 0))),
           h('div', { class: 'lane-bar' }, h('i', { class: `l-${k}`, style: `width:${Math.round(((s.lanes[k] || 0) / laneTotal) * 100)}%` })))))),
@@ -860,7 +861,7 @@ routes.receipts = () => {
   const list = S.live('receipts').sort((a, b) => b.date.localeCompare(a.date));
   return h('div', { class: 'stack' },
     pageHead('Receipts', '領収書', h('button', { class: 'btn', onclick: () => snapReceipt() }, icon('camera'), 'Snap receipt'), h('button', { class: 'btn ghost', onclick: () => receiptForm() }, icon('plus'), 'Add manually')),
-    h('p', { class: 'small muted' }, h('b', {}, 'Paid back'), ' = the client pays you back (goes on the invoice as 立替金). ', h('b', {}, 'My cost'), ' = you paid it yourself (lowers your tax).'),
+    h('p', { class: 'small muted' }, h('b', {}, 'Paid back'), ' = the client pays you back (goes on the invoice as 立替金). ', h('b', {}, 'My cost'), ' = you paid it yourself (lowers your tax). ', h('b', {}, 'Kit'), ' = gear ¥100k+ that comes off over several years (see Kit & assets).'),
     !list.length ? h('p', { class: 'empty' }, 'No receipts yet. Snap one after every taxi.') : h('div', { class: 'card tight' }, h('div', { class: 'rows' }, list.map((r) => {
       const inv = C.invoiceForReceipt(r.id, data);
       const th = h('div', { class: 'thumb' }, r.hasFile ? (r.mime === 'application/pdf' ? 'PDF' : '') : '—');
@@ -868,7 +869,7 @@ routes.receipts = () => {
       const job = r.jobId ? S.byId('jobs', r.jobId) : null;
       return h('div', { class: 'rowi', onclick: () => receiptForm(r) }, th,
         h('div', { class: 'r-main' }, h('b', {}, r.vendor || r.category), h('small', {}, job ? (job.project || clientName(job.clientId)) : r.category)),
-        h('div', { class: 'r-mid' }, r.type === 'own' ? chip('My cost', '') : inv ? chip(`#${inv.number}`, C.invoiceStatus(inv, data)) : chip('Not invoiced', 'draft')),
+        h('div', { class: 'r-mid' }, r.type === 'own' ? chip('My cost', '') : r.type === 'asset' ? chip('Kit', '') : inv ? chip(`#${inv.number}`, C.invoiceStatus(inv, data)) : chip('Not invoiced', 'draft')),
         h('div', { class: 'r-end' }, h('b', {}, money(r.amount)), h('small', {}, C.fmtDateEn(r.date))));
     }))));
 };
@@ -944,7 +945,7 @@ function receiptForm(rc, preset = {}, onSaved = null, startFile = null, { onCanc
   const fAmt = inp({ type: 'number', inputmode: 'numeric', value: r.amount, placeholder: '¥' });
   const fVendor = inp({ value: r.vendor, placeholder: 'e.g. Taxi, JR, Yodobashi' });
   const fCat = sel(CATS.map((c) => [c, c]), r.category);
-  const fType = sel([['reimb', 'Paid back by client (立替金)'], ['own', 'My cost (lowers tax)']], r.type);
+  const fType = sel([['reimb', 'Paid back by client (立替金)'], ['own', 'My cost (lowers tax)'], ['asset', 'Big kit ¥100k+ (spread over years)']], r.type);
   const recentJobs = S.live('jobs').sort((a, b) => b.date.localeCompare(a.date)).slice(0, 40);
   const fJob = sel([['', 'Not linked to a job'], ...recentJobs.map((j) => [j.id, `${C.fmtDateSlash(j.date)} · ${clientName(j.clientId)} · ${j.project || j.description || ''}`])], r.jobId);
   const fClient = sel(clientOptions(false).map(([v, t]) => [v, v ? t : 'No client']), r.clientId);
@@ -966,12 +967,13 @@ function receiptForm(rc, preset = {}, onSaved = null, startFile = null, { onCanc
     !isNew && (r.parts || []).length > 1 ? h('div', { class: 'alts' }, h('span', { class: 'small muted' }, 'Breakdown:'), r.parts.map((p) => h('span', { class: 'chip sent' }, `${p.category.split(' (')[0]} ${money(p.amount)}`))) : null,
     h('div', { class: 'grid2' }, field('Date', fDate), field('Amount ¥', fAmt)),
     h('div', { class: 'grid2' }, field('Shop / what', fVendor), field('Category', fCat)),
-    field('Who pays?', fType), field('Job', fJob, 'Linking a job adds it to that job\'s invoice automatically'),
+    field('Who pays?', fType, 'Kit ¥100k or more: pick Big kit, then add it in Kit & assets'), field('Job', fJob, 'Linking a job adds it to that job\'s invoice automatically'),
     field('Client (if no job)', fClient), field('Notes', fNotes)), [
     !isNew ? h('button', { class: 'btn ghost bad', onclick: async () => { if (inv) return toast('Remove it from the invoice first', 'bad'); if (confirmBox('Delete this receipt?')) { await S.deleteFile(r.id); S.remove('receipts', r.id); closeSheet(); render(); } } }, 'Delete') : null,
     h('button', { class: 'btn', onclick: async () => {
       const amount = Number(fAmt.value) || 0;
       if (!amount) return toast('Enter the amount', 'bad');
+      if (fType.value === 'own' && amount >= 100000 && confirmBox('¥100k or more usually has to be spread over several years. Save it as Big kit instead? (Then add it in Kit & assets.)')) fType.value = 'asset';
       const out = { ...r, date: fDate.value, amount, vendor: fVendor.value.trim(), category: fCat.value, type: fType.value, jobId: fJob.value || null, clientId: fJob.value ? (S.byId('jobs', fJob.value)?.clientId || '') : fClient.value, notes: fNotes.value };
       out.items = readItems; out.parts = readParts;
       if (newFile && splitT.box.checked && readParts.length > 1) {
@@ -1008,12 +1010,115 @@ function receiptForm(rc, preset = {}, onSaved = null, startFile = null, { onCanc
 }
 
 // =====================================================================
+// KIT & ASSETS: big gear spread over several years (減価償却)
+// =====================================================================
+const FX = ['JPY', 'USD', 'GBP', 'EUR'];
+const METHOD_TXT = {
+  full: ['All this year', 'Under ¥100k: the whole cost comes off this year'],
+  lump3: ['3 equal years (一括償却)', '¥100k to ¥199,999: a third each year for 3 years, whatever month you bought it'],
+  straight: ['Spread over its life (定額法)', 'Same amount each year over its useful life. The first year only counts the months you used it'],
+};
+routes.assets = () => {
+  const yr = C.yearOf(C.today());
+  const list = S.live('assets').sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const total = C.assetDeduction(data, yr);
+  return h('div', { class: 'stack' }, backLink(),
+    pageHead('Kit & assets', '資産 · 減価償却', h('button', { class: 'btn', onclick: () => assetForm() }, icon('plus'), 'Add kit')),
+    h('p', { class: 'small muted' }, 'For gear that costs ', h('b', {}, '¥100,000 or more'), ' and gets used across many jobs. The tax office has you spread the cost over several years, so the app takes off the right amount each year. Under ¥100k? Just add a receipt and pick ', h('b', {}, 'My cost'), '.'),
+    list.length ? h('div', { class: 'card kpi' }, h('div', { class: 'kpi-label' }, h('span', {}, `Comes off ${yr}`), h('small', {}, '減価償却費')), h('div', { class: 'kpi-value' }, money(total)),
+      h('div', { class: 'kpi-sub' }, 'Already included in your costs and tax set-aside on the Dashboard')) : null,
+    !list.length ? h('p', { class: 'empty' }, 'No kit yet. Add your first big buy.') : h('div', { class: 'card tight' }, h('div', { class: 'rows' }, list.map((a) => {
+      const cost = C.assetCost(a); const rows = C.assetSchedule(a); const now = rows.find((r) => r.year === yr); const last = rows[rows.length - 1];
+      return h('div', { class: 'rowi', onclick: () => assetForm(a) }, h('span', { class: 'ibox' }, icon('box')),
+        h('div', { class: 'r-main' }, h('b', {}, a.name || 'Kit'), h('small', {}, `${C.fmtDateEn(a.date)} · ${money(cost)}${last ? ` · to ${last.year}` : ''}`)),
+        h('div', { class: 'r-end' }, h('b', {}, now ? money(now.claim) : '—'), h('small', {}, now ? `off ${yr}` : rows.length && rows[0].year > yr ? `starts ${rows[0].year}` : 'finished')));
+    }))),
+    h('p', { class: 'small muted' }, '⚠️ Guidance, not tax advice. Useful life is the tax office\'s table (耐用年数); camera-type gear is usually 5 years, but check yours with the tax office or a 税理士 before you file.'));
+};
+
+async function fxLookup(cur, date) {
+  const urls = [`https://api.frankfurter.dev/v1/${date}?base=${cur}&symbols=JPY`, `https://api.frankfurter.app/${date}?from=${cur}&to=JPY`];
+  for (const u of urls) {
+    try { const r = await fetch(u); if (!r.ok) continue; const j = await r.json(); if (j?.rates?.JPY) return { rate: j.rates.JPY, date: j.date }; } catch {}
+  }
+  throw new Error('Couldn\'t get the rate. Type it in (TTM from MUFG for that day).');
+}
+
+function assetForm(as, preset = {}) {
+  const isNew = !as;
+  const a = as ? { ...as, ...preset } : { id: S.uid('as'), deleted: false, name: '', date: C.today(), startDate: '', currency: 'JPY', priceJpy: '', priceForeign: '', fxRate: '', fxNote: '', extraJpy: '', method: '', life: 5, businessPct: 100, receiptId: '', notes: '', ...preset };
+  const st = { ...a };
+  const fName = inp({ value: st.name, placeholder: 'e.g. Ultra 10 750 RX', oninput: (e) => { st.name = e.target.value; } });
+  const fDate = inp({ type: 'date', value: st.date, onchange: (e) => { st.date = e.target.value; upd(); } });
+  const fStart = inp({ type: 'date', value: st.startDate || '', onchange: (e) => { st.startDate = e.target.value; upd(); } });
+  const fCur = sel(FX.map((c) => [c, c === 'JPY' ? '¥ Yen' : c]), st.currency, { onchange: (e) => { st.currency = e.target.value; st.fxRate = ''; st.fxNote = ''; draw(); } });
+  const fJpy = inp({ type: 'number', inputmode: 'numeric', value: st.priceJpy, placeholder: '¥', oninput: (e) => { st.priceJpy = e.target.value; upd(); } });
+  const fFor = inp({ type: 'number', inputmode: 'decimal', step: '0.01', value: st.priceForeign, placeholder: '0.00', oninput: (e) => { st.priceForeign = e.target.value; upd(); } });
+  const fRate = inp({ type: 'number', inputmode: 'decimal', step: '0.01', value: st.fxRate, placeholder: '¥ per 1', oninput: (e) => { st.fxRate = e.target.value; st.fxNote = 'typed in'; upd(); } });
+  const fExtra = inp({ type: 'number', inputmode: 'numeric', value: st.extraJpy, placeholder: '¥0', oninput: (e) => { st.extraJpy = e.target.value; upd(); } });
+  const fMethod = sel([['', 'Auto (from the cost)'], ...Object.entries(METHOD_TXT).map(([k, [t]]) => [k, t])], st.method, { onchange: (e) => { st.method = e.target.value; draw(); } });
+  const fLife = sel(Object.keys(C.SL_RATES).map((y) => [y, `${y} years`]), st.life, { onchange: (e) => { st.life = Number(e.target.value); upd(); } });
+  const fPct = inp({ type: 'number', inputmode: 'numeric', min: 0, max: 100, value: st.businessPct, oninput: (e) => { st.businessPct = e.target.value === '' ? 100 : Number(e.target.value); upd(); } });
+  const fNotes = h('textarea', { rows: 2 }, st.notes || '');
+  const rcOpts = () => [['', 'No receipt attached'], ...S.live('receipts').filter((r) => r.type === 'asset' || r.id === st.receiptId).sort((x, y) => y.date.localeCompare(x.date)).map((r) => [r.id, `${C.fmtDateSlash(r.date)} · ${r.vendor || r.category} · ${money(r.amount)}`])];
+  const costBox = h('div', {}); const schedBox = h('div', {}); const rateMsg = h('p', { class: 'small muted' }, st.fxNote ? `Rate: ${st.fxNote}` : '');
+  const look = async () => {
+    if (!st.date) return toast('Set the purchase date first', 'bad');
+    fill(rateMsg, 'Looking up…');
+    try { const r = await fxLookup(st.currency, st.date); st.fxRate = Math.round(r.rate * 100) / 100; st.fxNote = `ECB reference rate for ${r.date} (close to TTM; swap in TTM if you have it)`; fRate.value = st.fxRate; fill(rateMsg, `Rate: ${st.fxNote}`); upd(); }
+    catch (e) { fill(rateMsg, e.message); }
+  };
+  const upd = () => {
+    const cost = C.assetCost(st); const m = st.method || C.suggestMethod(cost);
+    fill(costBox, h('div', { class: 'formula' }, h('span', {}, st.currency !== 'JPY' ? `${st.currency} ${Number(st.priceForeign || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })} × ${st.fxRate || '?'}${Number(st.extraJpy) ? ` + ${money(st.extraJpy)} extras` : ''}` : (Number(st.extraJpy) ? `${money(st.priceJpy || 0)} + ${money(st.extraJpy)} extras` : 'Total cost')), h('b', {}, money(cost))));
+    const rows = C.assetSchedule(st);
+    fill(schedBox, !rows.length ? h('p', { class: 'small muted' }, 'Enter the price to see what comes off each year.') : [
+      h('p', { class: 'small muted' }, METHOD_TXT[m][1], m === 'full' && cost >= 100000 ? ' ⚠️ Over ¥100k, so the tax office expects it spread out instead.' : '', m === 'lump3' && (cost < 100000 || cost >= 200000) ? ' ⚠️ This option is only for ¥100k to ¥199,999.' : ''),
+      h('div', { class: 'sched' }, h('div', { class: 'sched-row head' }, h('span', {}, 'Year'), h('span', {}, 'Months'), h('span', {}, 'You claim'), h('span', {}, 'Value left')),
+        rows.map((r) => h('div', { class: `sched-row${r.year === C.yearOf(C.today()) ? ' now' : ''}` }, h('span', {}, r.year), h('span', {}, r.months), h('b', {}, money(r.claim)), h('span', {}, money(r.left)))))]);
+  };
+  const body = h('div', { class: 'form' });
+  const draw = () => {
+    const cost = C.assetCost(st); const m = st.method || C.suggestMethod(cost);
+    fill(body,
+      field('What is it?', fName),
+      h('div', { class: 'grid2' }, field('Bought on', fDate), field('First used on', fStart, 'Blank = the day you bought it')),
+      h('div', { class: 'grid2' }, field('Paid in', fCur), st.currency === 'JPY' ? field('Price ¥', fJpy) : field(`Price ${st.currency}`, fFor)),
+      st.currency !== 'JPY' ? h('div', { class: 'stack tight' }, h('div', { class: 'grid2 end' }, field(`¥ per 1 ${st.currency}`, fRate), h('button', { type: 'button', class: 'btn ghost', onclick: look }, 'Look up rate')), rateMsg) : null,
+      field('Extra costs ¥', fExtra, 'Import tax/duty paid on delivery, shipping, the card\'s foreign-currency fee'),
+      costBox,
+      m === 'straight' ? h('div', { class: 'grid2' }, field('How it comes off', fMethod), field('Useful life', fLife, 'Camera-type gear: usually 5 ⚠️ assumed')) : field('How it comes off', fMethod),
+      field('Work use %', fPct, 'Only the work share comes off. 100 if it\'s only for jobs'),
+      schedBox,
+      field('Receipt / invoice', (() => { const s2 = sel(rcOpts(), st.receiptId, { onchange: (e) => { st.receiptId = e.target.value; } }); return h('div', { class: 'stack tight' }, s2,
+        h('button', { type: 'button', class: 'btn ghost small', onclick: () => {
+          st.notes = fNotes.value;
+          const back = () => assetForm(isNew ? null : as, { ...st });
+          receiptForm(null, { type: 'asset', category: 'Gear / tools', vendor: st.name, date: st.date, amount: C.assetCost(st) || '' }, (r) => assetForm(isNew ? null : as, { ...st, receiptId: r.id }), null, { onCancel: back });
+        } }, '📎 Add the receipt file')); })(), 'Saved with your receipts and backed up to Drive. It won\'t count twice.'),
+      field('Notes', fNotes));
+    upd();
+  };
+  draw();
+  openSheet(isNew ? 'Add kit' : 'Edit kit', body, [
+    !isNew ? h('button', { class: 'btn ghost bad', onclick: () => { if (confirmBox('Delete this kit? Its yearly amounts come off your totals.')) { S.remove('assets', a.id); closeSheet(); render(); } } }, 'Delete') : null,
+    h('button', { class: 'btn', onclick: () => {
+      st.name = fName.value.trim(); st.notes = fNotes.value;
+      if (!st.name) return toast('Give it a name', 'bad');
+      if (!C.assetCost(st)) return toast(st.currency !== 'JPY' && !st.fxRate ? 'Add the exchange rate' : 'Enter the price', 'bad');
+      S.upsert('assets', { ...st, cost: C.assetCost(st) }); closeSheet(); if (location.hash === '#assets') render(); else go('assets'); toast('Kit saved');
+    } }, 'Save'),
+  ]);
+}
+
+// =====================================================================
 // MORE: clients, profile, settings, drive, data, help
 // =====================================================================
 routes.more = () => h('div', { class: 'stack' },
   pageHead('Settings', '設定'),
   h('div', { class: 'card tight' }, h('div', { class: 'rows' },
     [['clients', 'users', 'Clients', 'Who withholds, who gets 10% tax, rates'],
+      ['assets', 'box', 'Kit & assets', 'Big gear spread over years (減価償却)'],
       ['profile', 'id', 'My details', 'Name, address, bank (on every invoice)'],
       ['settings', 'percent', 'Tax settings', 'Set-aside rate, salary'],
       ['drive', 'cloud', 'Google Drive', D.isConnected() ? 'Connected' : (data.drive.lastSync ? 'Set up · tap Sync to sign in' : 'Not set up · guide inside')],

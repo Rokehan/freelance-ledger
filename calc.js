@@ -243,6 +243,8 @@ export function yearSummary(data, year, settings = data.settings || {}) {
     if (r.type !== 'own' || yearOf(r.date) !== year) continue;
     expenses += Math.round(Number(r.amount) || 0);
   }
+  const assetExp = assetDeduction(data, year);
+  expenses += assetExp;
 
   const net = Math.max(0, income - expenses);
   const taxEstimate = Math.round(net * rate);
@@ -259,7 +261,7 @@ export function yearSummary(data, year, settings = data.settings || {}) {
   }
 
   return {
-    year, rate, lanes, months, income, taxCharged, expenses, net, withheld,
+    year, rate, lanes, months, income, taxCharged, expenses, assetExp, net, withheld,
     taxEstimate, setAside, saved, stillToSave: Math.max(0, setAside - saved),
     overFilingLine: net > FILING_LINE, filingGap: FILING_LINE - net,
     uninvoiced, owed, overdue, overdueCount,
@@ -277,4 +279,46 @@ export function jobLine(job, lang) {
   if (days > 1) qty += lang === 'ja' ? ` × ${days}日` : ` × ${days} days`;
   const gross = Math.round(q * (Number(job.rate) || 0) * days);
   return { text: [desc, label].filter(Boolean).join('  '), qty, rate: Number(job.rate) || 0, disc, gross, amount: jobFee(job) };
+}
+
+// ---------- Kit & assets (減価償却) ----------
+// 定額法 rates for items bought after April 2007 (国税庁 table). Life in years → rate.
+export const SL_RATES = { 2: 0.5, 3: 0.334, 4: 0.25, 5: 0.2, 6: 0.167, 7: 0.143, 8: 0.125, 9: 0.112, 10: 0.1 };
+export function assetCost(a) {
+  const base = a.currency && a.currency !== 'JPY' ? (Number(a.priceForeign) || 0) * (Number(a.fxRate) || 0) : Number(a.priceJpy) || 0;
+  return Math.round(base + (Number(a.extraJpy) || 0));
+}
+/** Suggested method from the cost: under ¥100k all at once, under ¥200k 3 equal years, else spread over its life. */
+export function suggestMethod(cost) { return cost < 100000 ? 'full' : cost < 200000 ? 'lump3' : 'straight'; }
+/** One row per tax year: months used, depreciation, the part you can claim (work share) and the value left. */
+export function assetSchedule(a) {
+  const cost = assetCost(a);
+  const start = a.startDate || a.date;
+  if (!cost || !start) return [];
+  const y0 = yearOf(start), m0 = monthOf(start);
+  const pct = Math.min(100, Math.max(0, Number(a.businessPct ?? 100))) / 100;
+  const method = a.method || suggestMethod(cost);
+  const rows = [];
+  let book = cost;
+  if (method === 'full') rows.push({ year: y0, months: 13 - m0, dep: cost });
+  else if (method === 'lump3') {
+    const part = Math.floor(cost / 3);
+    for (let i = 0; i < 3; i++) rows.push({ year: y0 + i, months: 12, dep: i === 2 ? cost - part * 2 : part });
+  } else {
+    const rate = SL_RATES[Number(a.life) || 5] || 0.2;
+    const annual = Math.ceil(cost * rate);
+    for (let y = y0, guard = 0; book > 1 && guard < 30; y++, guard++) {
+      const months = y === y0 ? 13 - m0 : 12;
+      const dep = Math.min(Math.ceil((annual * months) / 12), book - 1); // ¥1 stays on the books (備忘価額)
+      rows.push({ year: y, months, dep });
+      book -= dep;
+    }
+  }
+  book = cost;
+  for (const r of rows) { book -= r.dep; r.claim = Math.round(r.dep * pct); r.left = book; }
+  return rows;
+}
+export function assetClaim(a, year) { return (assetSchedule(a).find((r) => r.year === year) || {}).claim || 0; }
+export function assetDeduction(data, year) {
+  return (data.assets || []).filter((a) => !a.deleted).reduce((s, a) => s + assetClaim(a, year), 0);
 }
