@@ -322,3 +322,31 @@ export function assetClaim(a, year) { return (assetSchedule(a).find((r) => r.yea
 export function assetDeduction(data, year) {
   return (data.assets || []).filter((a) => !a.deleted).reduce((s, a) => s + assetClaim(a, year), 0);
 }
+
+// ---------- Expenses (dashboard) ----------
+// My costs = receipts you paid yourself (type 'own') + this year's share of big kit.
+// Paid back = receipts a client reimburses (立替金): not billed yet / on an unpaid invoice / paid back.
+export function expenseSummary(data, year, now = today()) {
+  const alive = (x) => !x.deleted;
+  const rs = (data.receipts || []).filter((r) => alive(r) && yearOf(r.date) === year);
+  const byCat = {}; const months = Array(12).fill(0); const ownList = [];
+  let own = 0;
+  for (const r of rs.filter((r) => r.type === 'own')) {
+    const v = Math.round(Number(r.amount) || 0); if (!v) continue;
+    own += v; months[monthOf(r.date) - 1] += v; ownList.push(r);
+    const c = r.category || 'Other'; byCat[c] = (byCat[c] || 0) + v;
+  }
+  const kit = assetDeduction(data, year);
+  if (kit) byCat['Kit (spread over years)'] = kit;
+  const cats = Object.entries(byCat).map(([cat, amount]) => ({ cat, amount })).sort((a, b) => b.amount - a.amount);
+  const reimb = { notBilled: 0, waiting: 0, paidBack: 0, total: 0, count: 0 };
+  for (const r of rs.filter((r) => r.type === 'reimb')) {
+    const v = Math.round(Number(r.amount) || 0); if (!v) continue;
+    reimb.total += v; reimb.count++;
+    const inv = invoiceForReceipt(r.id, data);
+    const st = inv ? invoiceStatus(inv, data, now) : null;
+    if (!inv || st === 'draft') reimb.notBilled += v; else if (st === 'paid') reimb.paidBack += v; else reimb.waiting += v;
+  }
+  const recent = rs.filter((r) => r.type !== 'asset').sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 5);
+  return { year, own, kit, mine: own + kit, cats, months, reimb, recent, spentAll: own + reimb.total };
+}

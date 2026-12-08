@@ -1,12 +1,12 @@
-import * as C from './calc.js?v=1.9.0';
-import * as S from './store.js?v=1.9.0';
-import * as D from './drive.js?v=1.9.0';
-import { invoicePdf, invoicePreviewUrl } from './render.js?v=1.9.0';
-import { readReceipt } from './ocr.js?v=1.9.0';
-import { emailFor, canShareFiles, shareFiles, downloadFile, mailtoLink } from './email.js?v=1.9.0';
-import * as G from './github.js?v=1.9.0';
+import * as C from './calc.js?v=1.10.1';
+import * as S from './store.js?v=1.10.1';
+import * as D from './drive.js?v=1.10.1';
+import { invoicePdf, invoicePreviewUrl } from './render.js?v=1.10.1';
+import { readReceipt } from './ocr.js?v=1.10.1';
+import { emailFor, canShareFiles, shareFiles, downloadFile, mailtoLink } from './email.js?v=1.10.1';
+import * as G from './github.js?v=1.10.1';
 
-const VERSION = '1.9.0';
+const VERSION = '1.10.1';
 const { data } = S;
 const $app = document.getElementById('app');
 
@@ -106,6 +106,7 @@ const toggle = (label, checked, hint) => {
   const box = h('input', { type: 'checkbox', checked });
   return { el: h('label', { class: 'toggle' }, box, h('span', {}, h('b', {}, label), hint ? h('small', {}, hint) : null)), box };
 };
+const withHelp = (el, key) => { el.append(h('span', { class: 'tg-help' }, help(key))); return el; };
 const clientName = (id) => { const c = S.byId('clients', id); return c ? (c.nameEn || c.nameJa) : '—'; };
 const clientOptions = (withNew = true) => [['', 'Choose client…'], ...S.live('clients').sort((a, b) => clientName(a.id).localeCompare(clientName(b.id))).map((c) => [c.id, c.nameEn || c.nameJa]), ...(withNew ? [['__new', '+ New client']] : [])];
 
@@ -276,12 +277,13 @@ function invoiceRow(inv) {
 
 routes.home = () => {
   const s = C.yearSummary(data, homeYear);
+  const e = C.expenseSummary(data, homeYear);
   const years = [...new Set([C.yearOf(C.today()), ...data.jobs.filter((j) => !j.deleted).map((j) => C.yearOf(j.date))])].sort((a, b) => b - a);
   const pctRaw = Math.round((s.net / C.FILING_LINE) * 100);
-  const maxM = Math.max(1, ...s.months);
+  const maxM = Math.max(1, ...s.months, ...e.months);
   const laneTotal = Math.max(1, s.income);
   const kpi = (cls, label, ja, value, ...extra) => h('div', { class: `card kpi ${cls}` },
-    h('div', { class: 'kpi-label' }, h('span', {}, label), h('small', {}, ja)), h('div', { class: 'kpi-value' }, value), extra);
+    h('div', { class: 'kpi-label' }, h('span', {}, label), h('small', {}, ja)), typeof value === 'string' ? h('div', { class: 'kpi-value', html: value.replace(/[&<>]/g, '').replace(/,/g, '<span class="cm">,</span>') }) : h('div', { class: 'kpi-value' }, value), extra);
   const recent = S.live('invoices').sort(byIssueDesc).slice(0, 6);
 
   return h('div', { class: 'stack' },
@@ -303,7 +305,7 @@ routes.home = () => {
         h('div', { class: 'kpi-sub' }, s.overFilingLine ? `Over ¥200k · file by 15 Mar ${homeYear + 1}` : `${money(s.filingGap)} until you need to file`), help('確定申告'))),
     s.uninvoiced ? h('a', { class: 'notice', href: '#jobs' }, `${money(s.uninvoiced)} of work isn't invoiced yet → invoice it`) : null,
     h('div', { class: 'dash-grid' },
-      monthChart(s, maxM),
+      monthChart(s, maxM, e),
       h('div', { class: 'stack' },
         h('div', { class: 'card' },
           h('h3', {}, 'Tax pot ', h('small', { class: 'ja' }, '納税用の貯金')),
@@ -319,26 +321,82 @@ routes.home = () => {
             h('li', {}, h('b', {}, `Dec–Jan`), h('span', {}, '源泉徴収票 from Capsule ', help('源泉徴収票'))),
             h('li', {}, h('b', {}, `16 Feb–15 Mar ${homeYear + 1}`), h('span', {}, 'tax return ', help('確定申告'))),
             h('li', {}, h('b', {}, `Jun ${homeYear + 1}`), h('span', {}, 'resident tax bills ', help('住民税'))))))),
+    expensesCard(e),
     h('div', { class: 'card' },
       h('div', { class: 'row between' }, h('h3', {}, 'Recent invoices ', h('small', { class: 'ja' }, '最近の請求書')), h('a', { href: '#invoices', class: 'small' }, 'View all ›')),
       recent.length ? h('div', { class: 'rows' }, recent.map(invoiceRow)) : h('p', { class: 'empty' }, 'No invoices yet.')));
 };
 
 
+// ---------- expenses card (dashboard) ----------
+const CAT_COLORS = ['#ff9a3d', '#ffd23f', '#ff4fb0', '#3dffb0', '#7aa2ff', '#ff5a6e', '#2fd6ff', '#b58cff', '#9aa4c7'];
+const catColor = (i) => CAT_COLORS[i % CAT_COLORS.length];
+const KIT_CAT = 'Kit (spread over years)';
+function donut(cats, total) {
+  const R = 42, CIRC = 2 * Math.PI * R; let off = 0;
+  const segs = total ? cats.map((c, i) => {
+    const len = (c.amount / total) * CIRC; const gap = cats.length > 1 ? Math.min(2, len / 3) : 0;
+    const s = `<circle r="${R}" cx="50" cy="50" fill="none" stroke="${catColor(i)}" stroke-width="12" stroke-dasharray="${Math.max(0, len - gap)} ${CIRC}" stroke-dashoffset="${-off}" transform="rotate(-90 50 50)"/>`;
+    off += len; return s;
+  }).join('') : '';
+  return h('div', { class: 'donut', html: `<svg viewBox="0 0 100 100" aria-hidden="true"><circle r="${R}" cx="50" cy="50" fill="none" stroke="rgb(255 255 255 / .07)" stroke-width="12"/>${segs}</svg>` });
+}
+const receiptMini = (r, onOpen = null) => h('div', { class: 'item', onclick: () => (onOpen ? onOpen(r) : receiptForm(r)) }, h('div', { class: 'grow' },
+  h('div', { class: 'row between' }, h('b', { class: 'ellip' }, r.vendor || r.category || 'Receipt'), h('b', {}, money(Number(r.amount) || 0))),
+  h('div', { class: 'row between small muted' }, h('span', { class: 'ellip' }, `${C.fmtDateEn(r.date)} · ${r.category || 'Other'}`), r.type === 'reimb' ? chip('Client pays', 'sent') : chip('My cost', ''))));
+function catSheet(year, cat) {
+  if (cat === KIT_CAT) { go('assets'); return; }
+  const list = S.live('receipts').filter((r) => r.type === 'own' && C.yearOf(r.date) === year && (r.category || 'Other') === cat).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const total = list.reduce((s, r) => s + (Math.round(Number(r.amount) || 0)), 0);
+  openSheet(`${cat} · ${year}`, h('div', { class: 'stack' },
+    h('div', { class: 'card hero flat' }, h('div', { class: 'big' }, money(total)), h('div', { class: 'muted small' }, `${list.length} receipt${list.length === 1 ? '' : 's'} you paid yourself`)),
+    h('div', { class: 'list' }, list.map((r) => h('div', { class: 'item', onclick: () => { closeSheet(); receiptForm(r); } }, h('div', { class: 'grow row between' }, h('span', { class: 'ellip' }, `${C.fmtDateEn(r.date)} · ${r.vendor || 'Receipt'}`), h('b', {}, money(Number(r.amount) || 0))), '›')))));
+}
+function expensesCard(e) {
+  const head = h('div', { class: 'row between' }, h('h3', {}, 'Expenses ', h('small', { class: 'ja' }, '経費')), h('a', { href: '#receipts', class: 'small' }, 'All receipts ›'));
+  if (!e.mine && !e.reimb.total) return h('div', { class: 'card' }, head, h('div', { class: 'empty-cta' }, h('p', { class: 'muted' }, `No expenses logged in ${e.year} yet.`), h('button', { class: 'btn small', onclick: () => snapReceipt() }, '📷 Snap a receipt')));
+  const R = e.reimb;
+  const reimbRow = (cls, label, v, hint) => h('div', { class: `rb-row ${cls}` }, h('span', {}, h('i', { class: 'dot' }), label), h('b', {}, money(v)), hint ? h('small', {}, hint) : null);
+  return h('div', { class: 'card exp' }, head,
+    h('div', { class: 'exp-grid' },
+      h('div', { class: 'exp-donut' }, h('div', { class: 'donut-wrap' }, donut(e.cats, e.mine),
+        h('div', { class: 'donut-mid' }, h('b', {}, money(e.mine)), h('small', {}, 'my costs'))),
+        h('p', { class: 'small muted center' }, e.mine ? `Takes ${money(e.mine)} off your taxable side income` : 'Nothing you paid yourself yet')),
+      h('div', { class: 'exp-cats' },
+        h('h4', {}, 'Where it went'),
+        e.cats.length ? e.cats.map((c, i) => h('button', { type: 'button', class: 'cat-row', onclick: () => catSheet(e.year, c.cat) },
+          h('span', { class: 'cat-name' }, h('i', { class: 'dot', style: `background:${catColor(i)};box-shadow:0 0 8px ${catColor(i)}88` }), h('span', { class: 'ellip' }, c.cat)),
+          h('b', {}, money(c.amount)), h('small', {}, `${Math.round((c.amount / Math.max(1, e.mine)) * 100)}%`),
+          h('span', { class: 'cat-bar' }, h('i', { style: `width:${Math.round((c.amount / Math.max(1, e.cats[0].amount)) * 100)}%;background:${catColor(i)}` })))) : h('p', { class: 'small muted' }, 'No costs of your own yet.')),
+      h('div', { class: 'exp-side' },
+        h('h4', {}, 'Paid back by clients ', h('small', { class: 'ja' }, '立替金')),
+        R.total ? h('div', { class: 'rb' },
+          reimbRow('nb', 'Not billed yet', R.notBilled),
+          reimbRow('wt', 'On unpaid invoices', R.waiting),
+          reimbRow('pb', 'Paid back', R.paidBack)) : h('p', { class: 'small muted' }, 'Nothing to claim back.'),
+        R.notBilled ? h('a', { class: 'notice small', href: '#invoices' }, `${money(R.notBilled)} of receipts not on an invoice yet →`) : null,
+        e.recent.length ? [h('h4', {}, 'Recent'), h('div', { class: 'list compact' }, e.recent.map((r) => receiptMini(r)))] : null)));
+}
+
 // ---------- month chart: hover = amount, click = that month's invoices ----------
 const shortYen = (v) => (v >= 10000 ? `${Math.round(v / 1000)}k` : v ? C.num(v) : '');
-function monthChart(s, maxM) {
+function monthChart(s, maxM, e = { months: Array(12).fill(0) }) {
   const tip = h('div', { class: 'tip' });
+  const anyCost = e.months.some(Boolean);
   const show = (bar, i, v) => {
-    fill(tip, h('b', {}, `${C.MONTHS[i]} ${homeYear}`), h('span', {}, money(v)), h('small', {}, v ? 'Click to see invoices' : 'Nothing logged'));
+    const c = e.months[i];
+    fill(tip, h('b', {}, `${C.MONTHS[i]} ${homeYear}`), h('span', {}, money(v)), c ? h('small', { class: 'tip-cost' }, `costs ${money(c)} · net ${money(v - c)}`) : null, h('small', {}, v || c ? 'Click for details' : 'Nothing logged'));
     tip.style.left = `${bar.offsetLeft + bar.offsetWidth / 2}px`;
     tip.classList.add('on');
   };
   const hide = () => tip.classList.remove('on');
   const bars = s.months.map((v, i) => {
-    const b = h('button', { type: 'button', class: `bar ${v ? '' : 'zero'}`, 'aria-label': `${C.MONTHS[i]}: ${money(v)}`,
+    const c = e.months[i];
+    const b = h('button', { type: 'button', class: `bar ${v || c ? '' : 'zero'}`, 'aria-label': `${C.MONTHS[i]}: ${money(v)} earned${c ? `, ${money(c)} costs` : ''}`,
       onclick: () => { hide(); monthSheet(homeYear, i + 1); } },
-    h('em', {}, shortYen(v)), h('i', { style: `height:${Math.round((v / maxM) * 100)}%` }), h('span', {}, C.MONTHS[i].slice(0, 3)));
+    h('em', {}, shortYen(v)),
+    h('div', { class: 'pair' }, h('i', { class: !v && c ? 'none' : '', style: `height:${Math.round((v / maxM) * 100)}%` }), anyCost ? h('i', { class: `cost ${c ? '' : 'none'}`, style: `height:${Math.round((c / maxM) * 100)}%` }) : null),
+    h('span', {}, C.MONTHS[i].slice(0, 3)));
     b.addEventListener('mouseenter', () => show(b, i, v));
     b.addEventListener('focus', () => show(b, i, v));
     b.addEventListener('mouseleave', hide);
@@ -346,7 +404,7 @@ function monthChart(s, maxM) {
     return b;
   });
   return h('div', { class: 'card' },
-    h('div', { class: 'row between' }, h('h3', {}, 'By month'), h('span', { class: 'small muted' }, 'by the day you worked')),
+    h('div', { class: 'row between' }, h('h3', {}, 'By month'), anyCost ? h('span', { class: 'small muted legend' }, h('span', {}, h('i', { class: 'dot inc' }), 'earned'), h('span', {}, h('i', { class: 'dot cst' }), 'costs')) : h('span', { class: 'small muted' }, 'by the day you worked')),
     h('div', { class: 'bars' }, bars, tip));
 }
 
@@ -366,7 +424,9 @@ function monthSheet(year, month) {
     }))] : null,
     d.direct.length ? [h('h4', {}, 'Paid without an invoice'), h('div', { class: 'list' }, d.direct.map(({ job, amount }) => h('div', { class: 'item', onclick: () => { closeSheet(); jobForm(job); } }, h('div', { class: 'grow row between' }, h('span', {}, `${C.fmtDateSlash(job.date)} · ${job.description || clientName(job.clientId)}`), h('b', {}, money(amount))))))] : null,
     d.open.length ? [h('h4', {}, 'Not invoiced yet'), h('div', { class: 'list' }, d.open.map(({ job, amount }) => h('div', { class: 'item', onclick: () => { closeSheet(); jobForm(job); } }, h('div', { class: 'grow row between' }, h('span', {}, `${C.fmtDateSlash(job.date)} · ${clientName(job.clientId)} · ${job.description || job.project || ''}`), h('b', {}, money(amount)))))),
-      h('button', { class: 'btn', onclick: () => { jobFilter = 'open'; go2('jobs'); } }, 'Invoice these')] : null));
+      h('button', { class: 'btn', onclick: () => { jobFilter = 'open'; go2('jobs'); } }, 'Invoice these')] : null,
+    (() => { const rs = S.live('receipts').filter((r) => r.type !== 'asset' && C.yearOf(r.date) === year && C.monthOf(r.date) === month).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      return rs.length ? [h('h4', {}, 'Expenses'), h('div', { class: 'list compact' }, rs.map((r) => receiptMini(r, (x) => { closeSheet(); receiptForm(x); })))] : null; })()));
 }
 
 // ---------- setup checklist ----------
@@ -737,10 +797,10 @@ function invoiceForm(inv, preset = {}) {
           h('button', { class: 'btn small', onclick: () => { const back = () => invoiceForm(isNew ? null : inv, { ...st }); snapReceipt({ clientId: st.clientId, type: 'reimb' }, (r) => invoiceForm(isNew ? null : inv, { ...st, receiptIds: [...new Set([...st.receiptIds, r.id])] }), back); } }, '📷 Snap receipt'),
           h('button', { class: 'btn ghost small', onclick: () => { const back = () => invoiceForm(isNew ? null : inv, { ...st }); receiptForm(null, { clientId: st.clientId, type: 'reimb' }, (r) => invoiceForm(isNew ? null : inv, { ...st, receiptIds: [...new Set([...st.receiptIds, r.id])] }), null, { onCancel: back }); } }, '+ Add receipt (photo or file)')),
         h('p', { class: 'small muted' }, 'Receipts are billed back at what you paid. No extra 10% is added: the price already includes tax.'),
-        h('div', { class: 'grid2' }, field('Project (件名)', inp({ value: st.project, oninput: (e) => { st.project = e.target.value; } })), field('Client reference / 案件NO', inp({ value: st.clientReference || '', placeholder: 'e.g. PD0442026', oninput: (e) => { st.clientReference = e.target.value; } })), field('Position', inp({ value: st.position, oninput: (e) => { st.position = e.target.value; } }))),
+        h('div', { class: 'grid2' }, field('Project (件名)', inp({ value: st.project, oninput: (e) => { st.project = e.target.value; } })), field('Client reference / 案件NO', inp({ value: st.clientReference || '', placeholder: 'e.g. PD0442026', oninput: (e) => { st.clientReference = e.target.value; } }))), field('Position', inp({ value: st.position, oninput: (e) => { st.position = e.target.value; } })),
         h('div', { class: 'grid2' }, field('Language', sel([['ja', '日本語'], ['en', 'English']], st.lang, { onchange: (e) => { st.lang = e.target.value; } })), field('Invoice no.', inp({ value: st.number || '(auto)', disabled: true }))),
         h('div', { class: 'grid2' }, field('Issue date', fIssue), field('Due date', fDue, 'End of next month')),
-        tax.el, h('div', { class: 'help-row' }, help('消費税')), wh.el, h('div', { class: 'help-row' }, help('源泉')),
+        withHelp(tax.el, '消費税'), withHelp(wh.el, '源泉'),
         field('Note on invoice (optional)', inp({ value: st.note, oninput: (e) => { st.note = e.target.value; } })),
         totalsBox,
       ] : h('p', { class: 'small muted' }, 'Pick who this invoice is for.'));
@@ -1130,12 +1190,20 @@ routes.more = () => h('div', { class: 'stack' },
   h('p', { class: 'small muted center' }, `Freelance Ledger v${VERSION}`));
 
 
-routes.clients = () => h('div', { class: 'stack' },
-  backLink(),
-  h('div', { class: 'row between' }, h('h1', {}, 'Clients'), h('button', { class: 'btn', onclick: () => clientForm() }, '+ Add')),
-  h('div', { class: 'list' }, S.live('clients').sort((a, b) => (a.nameEn || '').localeCompare(b.nameEn || '')).map((c) => h('div', { class: 'item', onclick: () => clientForm(c) }, h('div', { class: 'grow' },
-    h('b', {}, c.nameEn || c.nameJa),
-    h('div', { class: 'small muted' }, [C.LANES[c.lane]?.en, c.lang === 'ja' ? '日本語' : 'English', c.addTax ? '+10% tax' : 'no tax', c.withhold ? 'withholds' : null, c.rate ? `${money(c.rate)}/${c.unit === 'hour' ? 'h' : c.unit}` : null].filter(Boolean).join(' · ')))))));
+routes.clients = () => {
+  const list = S.live('clients').sort((a, b) => (a.nameEn || a.nameJa || '').localeCompare(b.nameEn || b.nameJa || ''));
+  const initials = (c) => (c.nameEn || c.nameJa || '?').replace(/(kabushiki kaisha|g\.k\.|株式会社|合同会社)/ig, '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+  return h('div', { class: 'stack' },
+    backLink(),
+    pageHead('Clients', '取引先', h('button', { class: 'btn', onclick: () => clientForm() }, '+ Add')),
+    list.length ? h('div', { class: 'card flush clients' }, list.map((c) => h('div', { class: 'rowi client-row', onclick: () => clientForm(c) },
+      h('span', { class: `avatar l-${c.lane || 'camera'}` }, initials(c)),
+      h('div', { class: 'r-main' }, h('b', {}, c.nameEn || c.nameJa),
+        h('div', { class: 'cl-chips' }, chip(C.LANES[c.lane]?.en || 'Camera', `lane l-${c.lane || 'camera'}`), chip(c.lang === 'ja' ? '日本語' : 'EN', ''), c.addTax ? chip('+10%', 'sent') : null, c.withhold ? chip('源泉', 'warn') : null)),
+      h('div', { class: 'r-end' }, h('b', {}, c.rate ? money(c.rate) : '—'), h('small', {}, c.rate ? `per ${c.unit === 'hour' ? 'hour' : c.unit || 'day'}` : 'no rate')),
+      h('span', { class: 'chev' }, '›')))) : h('div', { class: 'card center muted' }, 'No clients yet. Tap + Add.'),
+    h('p', { class: 'small muted' }, '+10% = adds consumption tax. 源泉 = client withholds 10.21%. Tap a client to edit.'));
+};
 
 function clientForm(cl, onSaved) {
   const isNew = !cl;
