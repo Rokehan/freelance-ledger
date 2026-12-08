@@ -1,12 +1,12 @@
-import * as C from './calc.js?v=1.10.1';
-import * as S from './store.js?v=1.10.1';
-import * as D from './drive.js?v=1.10.1';
-import { invoicePdf, invoicePreviewUrl } from './render.js?v=1.10.1';
-import { readReceipt } from './ocr.js?v=1.10.1';
-import { emailFor, canShareFiles, shareFiles, downloadFile, mailtoLink } from './email.js?v=1.10.1';
-import * as G from './github.js?v=1.10.1';
+import * as C from './calc.js?v=1.11.0';
+import * as S from './store.js?v=1.11.0';
+import * as D from './drive.js?v=1.11.0';
+import { invoicePdf, invoicePreviewUrl } from './render.js?v=1.11.0';
+import { readReceipt } from './ocr.js?v=1.11.0';
+import { emailFor, canShareFiles, shareFiles, downloadFile, mailtoLink } from './email.js?v=1.11.0';
+import * as G from './github.js?v=1.11.0';
 
-const VERSION = '1.10.1';
+const VERSION = '1.11.0';
 const { data } = S;
 const $app = document.getElementById('app');
 
@@ -106,6 +106,15 @@ const toggle = (label, checked, hint) => {
   const box = h('input', { type: 'checkbox', checked });
   return { el: h('label', { class: 'toggle' }, box, h('span', {}, h('b', {}, label), hint ? h('small', {}, hint) : null)), box };
 };
+const pctTxt = (r) => `${(Math.round(r * 1000) / 10).toFixed(1)}%`;
+function taxExplain(s) {
+  const b = s.bracket;
+  if (!b) return h('p', { class: 'small' }, `Flat ${pctTxt(s.rate)} of ${money(s.net)} = ${money(s.taxEstimate)}${s.withheld ? `, minus ${money(s.withheld)} clients already withheld` : ''}. Switch to tax brackets in Tax settings for a truer number. ⚠️ Estimate, not tax advice.`);
+  return h('div', { class: 'small stack tight' },
+    h('p', {}, `Your side income (${money(b.side)} after costs) sits on top of your salary. Extra income tax ${money(b.incomeTax)} + resident tax ${money(b.residentTax)} = ${money(b.total)} (${pctTxt(b.effective)} overall)${s.withheld ? `, minus ${money(s.withheld)} clients already withheld` : ''}.`),
+    h('p', {}, `Each extra ¥ is taxed at ${pctTxt(b.marginal)} now.${b.next ? ` After about ${money(b.next.more)} more it's ${pctTxt(b.next.rate)}.` : ''}`),
+    h('p', { class: 'muted' }, `Salary figures: ${b.base.source === 'slip' ? 'from your 源泉徴収票' : '⚠️ estimated from your monthly pay'}. Estimate, not tax advice.`));
+}
 const withHelp = (el, key) => { el.append(h('span', { class: 'tg-help' }, help(key))); return el; };
 const clientName = (id) => { const c = S.byId('clients', id); return c ? (c.nameEn || c.nameJa) : '—'; };
 const clientOptions = (withNew = true) => [['', 'Choose client…'], ...S.live('clients').sort((a, b) => clientName(a.id).localeCompare(clientName(b.id))).map((c) => [c.id, c.nameEn || c.nameJa]), ...(withNew ? [['__new', '+ New client']] : [])];
@@ -297,6 +306,7 @@ routes.home = () => {
           h('div', { class: 'lane-bar' }, h('i', { class: `l-${k}`, style: `width:${Math.round(((s.lanes[k] || 0) / laneTotal) * 100)}%` })))))),
       kpi('', 'Put aside for tax', '納税準備', money(s.setAside),
         h('div', { class: 'kpi-sub' }, s.stillToSave ? `${money(s.stillToSave)} still to save` : 'All saved ✓'),
+        s.bracket ? h('a', { class: 'chip rate-chip', href: '#settings' }, `${pctTxt(s.bracket.marginal)} now${s.bracket.next ? ` · ${pctTxt(s.bracket.next.rate)} in ${money(s.bracket.next.more)}` : ''}`) : null,
         s.withheld ? h('span', { class: 'chip sent' }, `${money(s.withheld)} already withheld`) : null),
       kpi('', 'Owed to you', '未入金', money(s.owed),
         s.overdueCount ? h('a', { class: 'chip overdue', href: '#invoices' }, `${s.overdueCount} overdue · ${money(s.overdue)}`) : h('span', { class: 'chip paid' }, 'Nothing overdue')),
@@ -313,7 +323,7 @@ routes.home = () => {
             field('Saved so far ¥', inp({ type: 'number', inputmode: 'numeric', value: s.saved || '', placeholder: '0', onchange: (e) => { const sa = { ...(data.settings.savedAside || {}) }; sa[homeYear] = Number(e.target.value) || 0; S.setSettings({ savedAside: sa }); } })),
             h('div', { class: 'tile' }, h('small', {}, 'Still to save'), h('b', {}, money(s.stillToSave)))),
           h('details', {}, h('summary', {}, 'How is this worked out?'),
-            h('p', { class: 'small' }, `${Math.round(s.rate * 100)}% of ${money(s.net)} = ${money(s.taxEstimate)}${s.withheld ? `, minus ${money(s.withheld)} clients already withheld` : ''}. Side income sits on top of your Capsule salary (about ${money(data.settings.salaryMonthly || 0)}/month), so it's taxed at 5% × 1.021 income tax + 10% resident tax ≈ 15%. ⚠️ Estimate: assumes no bonus or dependents. Check against your 源泉徴収票.`))),
+            taxExplain(s))),
         h('div', { class: 'card small' },
           h('h3', {}, 'Key dates ', h('small', { class: 'ja' }, '予定')),
           h('ul', { class: 'dates' },
@@ -1258,15 +1268,60 @@ routes.profile = () => {
 
 routes.settings = () => {
   const s = data.settings;
-  const rate = inp({ type: 'number', step: '1', value: Math.round((s.setAsideRate ?? 0.15) * 100) });
-  const sal = inp({ type: 'number', value: s.salaryMonthly || '' });
+  const st = { taxMode: s.taxMode || 'brackets', setAsideRate: s.setAsideRate ?? 0.15, salaryMonthly: s.salaryMonthly || '', salaryBonus: s.salaryBonus || '', slipSalaryIncome: s.slipSalaryIncome || '', slipDeductions: s.slipDeductions || '' };
+  const year = C.yearOf(C.today());
+  const num = (k, o = {}) => inp({ type: 'number', inputmode: 'numeric', value: st[k], placeholder: o.ph || '', oninput: (e) => { st[k] = e.target.value; preview(); } });
+  const fMode = h('div', { class: 'seg' }, [['brackets', 'Tax brackets'], ['flat', 'Flat %']].map(([k, l]) => h('button', { type: 'button', class: st.taxMode === k ? 'on' : '', onclick: () => { st.taxMode = k; draw(); } }, l)));
+  const fRate = inp({ type: 'number', step: '1', value: Math.round(st.setAsideRate * 100), oninput: (e) => { st.setAsideRate = (Number(e.target.value) || 15) / 100; preview(); } });
+  const fA = num('slipSalaryIncome', { ph: '2,440,000' }), fB = num('slipDeductions', { ph: '1,420,000' });
+  const fSal = num('salaryMonthly', { ph: '300000' }), fBon = num('salaryBonus', { ph: '0' });
   const auto = toggle('Read receipt photos automatically', s.autoReadReceipts !== false, 'Fills in amount, date, shop and category. Runs on this device: photos aren\'t sent anywhere.');
-  return h('div', { class: 'stack' }, backLink(), h('h1', {}, 'Tax settings'),
-    h('div', { class: 'card form' },
-      field('Set-aside rate %', rate, '15% fits a ~¥300k/month salary (5% income tax band + 10% resident tax). Use 20% if your salary goes above ~¥5M/year.'),
-      field('Capsule salary per month ¥', sal, 'Only used for the explanation. Update from your 源泉徴収票.'),
-      auto.el,
-      h('button', { class: 'btn', onclick: () => { S.setSettings({ setAsideRate: (Number(rate.value) || 15) / 100, salaryMonthly: Number(sal.value) || 0, autoReadReceipts: auto.box.checked }); toast('Saved'); } }, 'Save')),
+  const prev = h('div', { class: 'card tax-preview' });
+  const preview = () => {
+    const settings = { ...data.settings, ...st };
+    const sum = C.yearSummary(data, year, settings);
+    const b = sum.bracket;
+    const rows = (pairs) => pairs.filter(Boolean).map(([k, v, cls]) => h('div', { class: `tp-row ${cls || ''}` }, h('span', {}, k), h('b', {}, v)));
+    if (st.taxMode === 'flat' || !b) {
+      fill(prev, h('h3', {}, `${year} estimate`), st.taxMode !== 'flat' && !b ? h('p', { class: 'notice warn' }, 'Add your salary numbers above to use the brackets. Using the flat % until then.') : null,
+        rows([['Side income after costs', money(sum.net)], [`× flat ${pctTxt(sum.rate)}`, money(sum.taxEstimate)], sum.withheld ? ['− already withheld', `−${money(sum.withheld)}`] : null, ['Put aside', money(sum.setAside), 'total']]));
+      return;
+    }
+    const bands = C.IT_BANDS.slice(0, 4);
+    const mY = (v) => (v ? `¥${Math.round(v / 10000).toLocaleString()}万` : '¥0');
+    const lo = (i) => (i ? bands[i - 1][0] : 0);
+    fill(prev, h('h3', {}, `${year} estimate`),
+      rows([['Salary taxable income', money(b.taxableBefore), 'muted'], ['+ side income after costs', money(b.side)], ['Extra income tax (incl. 復興 2.1%)', money(b.incomeTax)], ['Resident tax 10%', money(b.residentTax)], sum.withheld ? ['− already withheld by clients', `−${money(sum.withheld)}`] : null, ['Put aside', money(sum.setAside), 'total']]),
+      h('div', { class: 'ladder' }, bands.map(([top, r], i) => {
+        const inBand = b.taxableAfter >= lo(i) && b.taxableAfter < top;
+        const salIn = b.taxableBefore >= lo(i) && b.taxableBefore < top;
+        return h('div', { class: `rung ${inBand ? 'on' : ''} ${b.taxableAfter >= top ? 'past' : ''}` },
+          h('span', { class: 'rung-rate' }, pctTxt(r * 1.021 + 0.10)),
+          h('span', { class: 'rung-range' }, `taxable ${mY(lo(i))} – ${mY(top)}`),
+          h('span', { class: 'rung-tag' }, inBand ? 'you are here' : salIn ? 'salary ends here' : ''));
+      })),
+      h('p', { class: 'small' }, `Each extra ¥ costs ${pctTxt(b.marginal)} in tax now.${b.next ? ` After about ${money(b.next.more)} more side income it becomes ${pctTxt(b.next.rate)}.` : ''}${b.cliff && (!b.next || b.cliff.more <= b.next.more) ? ` (At ${money(b.cliff.more)} more, your basic deduction 基礎控除 shrinks by ${money(b.cliff.drop)}.)` : ''}`),
+      h('p', { class: 'small muted' }, b.base.source === 'slip' ? 'Using your 源泉徴収票 numbers.' : '⚠️ Salary side estimated: 給与所得控除 from your pay, social insurance assumed ≈15% of pay. Your 源泉徴収票 numbers are more accurate.'));
+  };
+  const wrap = h('div', { class: 'stack' });
+  const draw = () => {
+    fMode.querySelectorAll('button').forEach((x, i) => x.classList.toggle('on', ['brackets', 'flat'][i] === st.taxMode));
+    fill(wrap,
+      h('div', { class: 'card form' },
+        h('h3', {}, 'How to work out the set-aside'), fMode,
+        st.taxMode === 'flat' ? field('Set-aside rate %', fRate, '15% = 5% income tax band + 10% resident tax.') : [
+          h('h4', {}, 'From your 源泉徴収票 (best)'),
+          h('p', { class: 'small muted' }, 'Your work gives you this slip every December/January. Copy two boxes from it. Leave empty to estimate from your pay instead.'),
+          h('div', { class: 'grid2' }, field('給与所得控除後の金額 ¥', fA, 'Salary after the employment deduction'), field('所得控除の額の合計額 ¥', fB, 'Total deductions')),
+          h('h4', {}, 'Or estimate from your pay'),
+          h('div', { class: 'grid2' }, field('Salary per month ¥', fSal, 'Before tax'), field('Bonus per year ¥', fBon, 'Leave 0 if none'))]),
+      prev,
+      h('div', { class: 'card form' }, auto.el),
+      h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => { S.setSettings({ taxMode: st.taxMode, setAsideRate: st.setAsideRate, salaryMonthly: Number(st.salaryMonthly) || 0, salaryBonus: Number(st.salaryBonus) || 0, slipSalaryIncome: Number(st.slipSalaryIncome) || 0, slipDeductions: Number(st.slipDeductions) || 0, autoReadReceipts: auto.box.checked }); toast('Saved'); } }, 'Save')));
+    preview();
+  };
+  draw();
+  return h('div', { class: 'stack' }, backLink(), pageHead('Tax settings', '税金'), wrap,
     h('p', { class: 'small muted' }, '⚠️ This app gives estimates, not tax advice. Have the tax office (or a 税理士) sanity-check your first return.'));
 };
 

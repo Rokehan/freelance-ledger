@@ -247,7 +247,8 @@ export function yearSummary(data, year, settings = data.settings || {}) {
   expenses += assetExp;
 
   const net = Math.max(0, income - expenses);
-  const taxEstimate = Math.round(net * rate);
+  const st = settings.taxMode === 'flat' ? null : sideTax(net, settings);
+  const taxEstimate = st ? st.total : Math.round(net * rate);
   const setAside = Math.max(0, taxEstimate - withheld);
   const saved = Number((settings.savedAside || {})[year] || 0);
 
@@ -262,7 +263,7 @@ export function yearSummary(data, year, settings = data.settings || {}) {
 
   return {
     year, rate, lanes, months, income, taxCharged, expenses, assetExp, net, withheld,
-    taxEstimate, setAside, saved, stillToSave: Math.max(0, setAside - saved),
+    taxEstimate, setAside, saved, bracket: st, effRate: st ? st.effective : rate, stillToSave: Math.max(0, setAside - saved),
     overFilingLine: net > FILING_LINE, filingGap: FILING_LINE - net,
     uninvoiced, owed, overdue, overdueCount,
   };
@@ -349,4 +350,52 @@ export function expenseSummary(data, year, now = today()) {
   }
   const recent = rs.filter((r) => r.type !== 'asset').sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 5);
   return { year, own, kit, mine: own + kit, cats, months, reimb, recent, spentAll: own + reimb.total };
+}
+
+// ---------- Bracket-aware tax set-aside (給与 + side income) ----------
+// Estimates only. Income tax table (国税庁 速算表) × 1.021 復興特別所得税; resident tax 10% flat on the extra.
+export const IT_BANDS = [[1950000, 0.05, 0], [3300000, 0.10, 97500], [6950000, 0.20, 427500], [9000000, 0.23, 636000], [18000000, 0.33, 1536000], [40000000, 0.40, 2796000], [Infinity, 0.45, 4796000]];
+export function incomeTax(taxable) {
+  const t = Math.max(0, Math.floor(taxable / 1000) * 1000);
+  const [, r, d] = IT_BANDS.find(([top]) => t < top);
+  return Math.max(0, Math.floor((t * r - d) * 1.021));
+}
+/** 給与所得控除 (2025 rules): gross salary → salary income. */
+export function salaryIncome(gross) {
+  const g = Math.max(0, gross);
+  const ded = g <= 1900000 ? 650000 : g <= 3600000 ? g * 0.3 + 80000 : g <= 6600000 ? g * 0.2 + 440000 : g <= 8500000 ? g * 0.1 + 1100000 : 1950000;
+  return Math.max(0, Math.round(g - Math.min(g, ded)));
+}
+/** 基礎控除 for income tax, 2025–2026 rules (tiered by total income). ⚠️ check each year. */
+export function basicDeduction(total) {
+  return total <= 1320000 ? 950000 : total <= 3360000 ? 880000 : total <= 4890000 ? 680000 : total <= 6550000 ? 630000 : total <= 23500000 ? 580000 : total <= 24000000 ? 480000 : total <= 24500000 ? 320000 : total <= 25000000 ? 160000 : 0;
+}
+/** Salary side of the picture: from your 源泉徴収票 numbers, or estimated from monthly pay. */
+export function salaryBase(settings = {}) {
+  const slipInc = Number(settings.slipSalaryIncome) || 0;   // 給与所得控除後の金額
+  const slipDed = Number(settings.slipDeductions) || 0;     // 所得控除の額の合計額 (includes 基礎控除)
+  if (slipInc > 0) return { source: 'slip', salaryInc: slipInc, otherDed: Math.max(0, slipDed - basicDeduction(slipInc)) };
+  const gross = (Number(settings.salaryMonthly) || 0) * 12 + (Number(settings.salaryBonus) || 0);
+  if (!gross) return null;
+  // ⚠️ assumed: social insurance ≈ 15% of gross pay
+  return { source: 'estimate', gross, salaryInc: salaryIncome(gross), otherDed: Math.round(gross * 0.15) };
+}
+/** Extra tax caused by side income `side` (after costs). */
+export function sideTax(side, settings = {}) {
+  const b = salaryBase(settings);
+  if (!b) return null;
+  const s = Math.max(0, Math.round(side));
+  const taxableAt = (x) => Math.max(0, b.salaryInc + x - b.otherDed - basicDeduction(b.salaryInc + x));
+  const it = incomeTax(taxableAt(s)) - incomeTax(taxableAt(0));
+  const rt = Math.floor(s * 0.10);
+  // rate on the next yen (band rate + 復興 + resident 10%) and where it steps up
+  const band = (t) => IT_BANDS.find(([top]) => Math.floor(t / 1000) * 1000 < top);
+  const rateOf = (t) => Math.round((band(t)[1] * 1.021 + 0.10) * 1000) / 1000;
+  const now = rateOf(taxableAt(s));
+  let next = null;
+  for (let x = s + 1000; x < s + 30000000; x += 1000) { if (rateOf(taxableAt(x)) > now) { next = { more: x - s, at: x, rate: rateOf(taxableAt(x)) }; break; } }
+  const TIERS = [1320000, 3360000, 4890000, 6550000, 23500000];
+  const tot = b.salaryInc + s; const T = TIERS.find((t) => t >= tot);
+  const cliff = T ? { more: T - tot + 1, drop: basicDeduction(T) - basicDeduction(T + 1) } : null;
+  return { base: b, side: s, taxableBefore: taxableAt(0), taxableAfter: taxableAt(s), incomeTax: it, residentTax: rt, total: it + rt, effective: s ? (it + rt) / s : now, marginal: now, next, cliff };
 }
